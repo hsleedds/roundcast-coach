@@ -118,7 +118,15 @@ async function route() {
   if (p === 'compare') return renderCompare(a, b);
   if (p === 'tempo') return renderTempo(a);
   if (p === 'videos') return renderLibrary();
+  if (p === 'lesson') return renderBooking();
   return renderHome();
+}
+
+async function renderBooking() {
+  setTitle('레슨 예약', '#/'); setTab('lesson');
+  const m = await loadModule('booking');
+  if (!m) { view().innerHTML = '<div class="empty">예약 화면을 불러오지 못했어요.</div>'; return; }
+  cleanup = m.render(view());
 }
 
 // ── 첫 화면 ───────────────────────────────────────
@@ -126,6 +134,7 @@ const HOME_MENU = [
   ['#/videos', '영상 분석', '내 스윙 영상을 올리고 자세·템포 보기'],
   ['#/compare', '영상 비교', '두 스윙을 나란히 놓고 보기'],
   ['#/tempo', '템포 연습', '소리와 실루엣으로 3:1 리듬 익히기'],
+  ['#/lesson', '레슨 예약', '빈 시간을 골라 신청 · 레슨 뒤 체크할 점'],
 ];
 function renderHome() {
   setTab('home');
