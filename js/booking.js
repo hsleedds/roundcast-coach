@@ -19,7 +19,7 @@ const label = date => { const d = new Date(date + 'T00:00:00'); return `${d.getM
 const ampm = t => { const m = toMin(t); const h = Math.floor(m / 60); return `${h < 12 ? '오전' : '오후'} ${((h + 11) % 12) + 1}:${p2(m % 60)}`; };
 function weekKey(date) { const d = new Date(date + 'T00:00:00'); const mon = addDays(d, -((d.getDay() + 6) % 7)); return ymd(mon); }
 const ACTIVE = s => s === 'requested' || s === 'confirmed';
-const ST = { requested: ['승인 기다림', 'warn'], confirmed: ['확정', 'ok'], declined: ['거절됨', 'bad'], cancelled: ['취소함', 'dim'], done: ['레슨 끝', 'ok'] };
+const ST = { requested: ['프로 확인 중', 'warn'], confirmed: ['잡힘', 'ok'], declined: ['거절됨', 'bad'], cancelled: ['취소함', 'dim'], done: ['레슨 끝', 'ok'] };
 
 // ── 저장 ─────────────────────────────────────────
 let mem = null;
@@ -105,69 +105,88 @@ function draw() {
 }
 
 // 학생 ───────────────────────────────────────────
+// 우리 방식: 「이번 주 / 다음 주」 한 주 카드(날마다 남은 칸 막대) → 하루를 위에서 아래로 내려가는 줄(오전·오후·저녁)
+//           → 시간을 누르면 아래에 「이 시간으로 할게요」 막대.
+let weekOff = 0, pick = null;
+const PARTS = [['오전', 0, 12 * 60], ['오후', 12 * 60, 17 * 60], ['저녁', 17 * 60, 24 * 60]];
+function weekDays(off) {
+  const t = new Date(); const mon = addDays(t, -((t.getDay() + 6) % 7) + off * 7);
+  return Array.from({ length: 7 }, (_, i) => ymd(addDays(mon, i)));
+}
+function freeCount(date) { const now = Date.now(); return slotsFor(date).filter(t => at(date, t) > now && !bookingAt(date, t)).length; }
+function leftThisWeek(date) { const s = load().settings; return s.weeklyLimit ? Math.max(0, s.weeklyLimit - myWeekCount(date)) : Infinity; }
+const hm = t => { const m = toMin(t); return `${((Math.floor(m / 60) + 11) % 12) + 1}:${p2(m % 60)}`; };
 function drawStudent(el) {
-  const d = load(), s = d.settings;
-  const days = Array.from({ length: 14 }, (_, i) => ymd(addDays(new Date(), i)));
-  const now = Date.now();
-  const slots = slotsFor(selDate);
+  const d = load(), s = d.settings, now = Date.now();
+  if (weekKey(selDate) !== weekDays(weekOff)[0]) weekOff = weekKey(selDate) === weekDays(1)[0] ? 1 : 0;
+  const days = weekDays(weekOff);
+  const maxFree = Math.max(1, ...days.map(freeCount));
+  const left = leftThisWeek(selDate);
+  const slots = slotsFor(selDate).filter(t => at(selDate, t) > now - s.slotMin * 6e4);
   const mine = d.bookings.filter(b => b.studentId === ME.id).sort((a, b) => at(a.date, a.time) - at(b.date, b.time));
   const upcoming = mine.filter(b => at(b.date, b.time) >= now - 36e5 && b.status !== 'done');
   const past = mine.filter(b => b.status === 'done').reverse();
+  const cancelTxt = !s.cancelHours ? '취소는 언제든 할 수 있어요.' : s.cancelHours % 24 === 0 ? `레슨 ${s.cancelHours / 24 === 1 ? '하루' : s.cancelHours / 24 + '일'} 전까지 취소할 수 있어요.` : `레슨 ${s.cancelHours}시간 전까지 취소할 수 있어요.`;
+  const leftTxt = left === Infinity ? '이번 주는 원하는 만큼 잡을 수 있어요.' : left > 0 ? `이번 주 레슨 <b>${left}번</b> 남았어요.` : '이번 주 레슨은 다 잡았어요. 더 필요하면 프로님께 말씀해 주세요.';
   el.innerHTML = `
-    <section class="card bk-pro">
-      <b>${esc(s.proName)}</b><div class="dim">${esc(s.intro)}</div>
-      <div class="bk-rule">한 주에 <b>${s.weeklyLimit ? s.weeklyLimit + '번' : '횟수 제한 없이'}</b> 신청할 수 있어요.${s.weeklyLimit ? ' 더 원하면 프로에게 직접 요청해 주세요.' : ''}
-      ${s.cancelHours ? `<br>취소는 레슨 <b>${s.cancelHours}시간 전</b>까지.` : ''}</div>
+    <section class="bk-coach">
+      <div><b>${esc(s.proName)}</b><span class="dim"> · ${esc(s.intro)}</span></div>
+      <div class="bk-left">${leftTxt}</div>
+      <div class="dim">${cancelTxt}</div>
     </section>
-    <h3 class="bk-h">날짜</h3>
-    <div class="bk-days">${days.map(x => {
-      const dt = new Date(x + 'T00:00:00'); const open = slotsFor(x).length > 0;
-      return `<button class="bk-day" data-d="${x}" aria-pressed="${x === selDate}" ${open ? '' : 'disabled'}><small>${WD[dt.getDay()]}</small><b>${dt.getDate()}</b></button>`;
+    <div class="bk-weeks"><button class="chip" data-w="0" aria-pressed="${weekOff === 0}">이번 주</button><button class="chip" data-w="1" aria-pressed="${weekOff === 1}">다음 주</button></div>
+    <div class="bk-week">${days.map(x => {
+      const dt = new Date(x + 'T00:00:00'); const n = freeCount(x);
+      return `<button class="bk-wcol" data-d="${x}" aria-pressed="${x === selDate}" ${n ? '' : 'disabled'}>
+        <span class="wd">${WD[dt.getDay()]}</span><span class="dd">${dt.getDate()}</span>
+        <span class="bar"><i style="height:${Math.round(n / maxFree * 100)}%"></i></span><span class="n">${n ? n + '칸' : '–'}</span></button>`;
     }).join('')}</div>
-    <h3 class="bk-h">${label(selDate)} 시간</h3>
-    ${slots.length ? `<div class="bk-grid">${slots.map(t => {
-      const b = bookingAt(selDate, t); const pastSlot = at(selDate, t) < now;
-      const mineHere = b && b.studentId === ME.id;
-      const cls = mineHere ? 'mine' : b ? 'taken' : '';
-      return `<button class="bk-slot ${cls}" data-t="${t}" ${(b && !mineHere) || pastSlot ? 'disabled' : ''}><small>${ampm(t).split(' ')[0]}</small>${ampm(t).split(' ')[1]}${mineHere ? '<i>내 예약</i>' : ''}</button>`;
-    }).join('')}</div>` : `<div class="empty">이 날은 레슨이 없어요.</div>`}
-    <h3 class="bk-h">내 예약</h3>
+    <h3 class="bk-h">${label(selDate)}</h3>
+    ${slots.length ? PARTS.map(([nm, a, b]) => {
+      const list = slots.filter(t => toMin(t) >= a && toMin(t) < b);
+      if (!list.length) return '';
+      return `<div class="bk-part"><div class="bk-pname">${nm}</div><ol class="bk-line">${list.map(t => {
+        const bk = bookingAt(selDate, t); const isMine = bk && bk.studentId === ME.id;
+        const st = isMine ? 'mine' : bk ? 'full' : left === 0 ? 'full' : 'open';
+        const txt = isMine ? '내 레슨' : bk ? '예약됨' : left === 0 ? '' : '비어 있음';
+        return `<li class="bk-row ${st} ${pick === t ? 'on' : ''}"><button data-t="${t}" ${st === 'open' ? '' : 'disabled'}>
+          <span class="tm">${hm(t)}</span><span class="dot"></span><span class="tx">${txt}</span></button></li>`;
+      }).join('')}</ol></div>`;
+    }).join('') : `<div class="empty">이 날은 잡을 수 있는 시간이 없어요.</div>`}
+    <h3 class="bk-h">내 레슨</h3>
     ${upcoming.length ? upcoming.map(b => `<div class="card bk-item">
         <div><b>${label(b.date)} ${ampm(b.time)}</b> ${stat(b.status)}</div>
         ${ACTIVE(b.status) ? `<button class="ghost" data-cancel="${b.id}" ${canCancel(b) ? '' : 'disabled'}>${canCancel(b) ? '취소' : '취소 기한 지남'}</button>` : ''}
-      </div>`).join('') : '<p class="dim">아직 예약이 없어요. 위에서 빈 시간을 눌러 신청하세요.</p>'}
+      </div>`).join('') : '<p class="dim">잡힌 레슨이 없어요.</p>'}
     ${past.length ? `<h3 class="bk-h">프로가 보낸 체크할 점</h3>${past.map(b => `<div class="card bk-check">
         <div class="dim">${label(b.date)} 레슨</div>
         <ul>${b.checks.map(c => `<li>${esc(c)}</li>`).join('')}</ul>
-        <p class="dim">Roundcast 연습 때 이 항목을 자동으로 검사해요(연결 예정).</p></div>`).join('')}` : ''}`;
-  el.querySelectorAll('.bk-day').forEach(b => b.onclick = () => { selDate = b.dataset.d; draw(); });
-  el.querySelectorAll('.bk-slot').forEach(b => b.onclick = () => askBook(selDate, b.dataset.t));
+        <p class="dim">Roundcast 연습 때 이 항목을 자동으로 검사해요(연결 예정).</p></div>`).join('')}` : ''}
+    <div class="bk-pickbar" ${pick ? '' : 'hidden'}>
+      <div><b>${label(selDate)} ${pick ? ampm(pick) : ''}</b><div class="dim">${s.slotMin}분 · ${s.confirm === 'auto' ? '바로 잡혀요' : '프로님이 확인하면 잡혀요'}</div></div>
+      <button class="primary" data-go>이 시간으로 할게요</button>
+    </div>`;
+  el.querySelectorAll('[data-w]').forEach(b => b.onclick = () => {
+    weekOff = +b.dataset.w; pick = null;
+    const open = weekDays(weekOff).find(x => freeCount(x));
+    selDate = open || weekDays(weekOff)[0]; draw();
+  });
+  el.querySelectorAll('.bk-wcol').forEach(b => b.onclick = () => { selDate = b.dataset.d; pick = null; draw(); });
+  el.querySelectorAll('.bk-row button').forEach(b => b.onclick = () => { pick = pick === b.dataset.t ? null : b.dataset.t; draw(); });
+  const go = $('[data-go]', el);
+  if (go) go.onclick = () => {
+    if (!pick || bookingAt(selDate, pick)) return;
+    d.bookings.push({ id: 'b' + Date.now(), studentId: ME.id, studentName: ME.name, date: selDate, time: pick, status: s.confirm === 'auto' ? 'confirmed' : 'requested', checks: [], createdAt: Date.now() });
+    save(); pick = null; toast(s.confirm === 'auto' ? '레슨이 잡혔어요.' : '보냈어요. 프로님이 확인하면 알려 드려요.'); draw();
+  };
   el.querySelectorAll('[data-cancel]').forEach(b => b.onclick = () => {
     const bk = d.bookings.find(x => x.id === b.dataset.cancel);
-    sheet(`<h3>${label(bk.date)} ${ampm(bk.time)} 예약을 취소할까요?</h3><div class="row"><button class="ghost" data-x>그대로 두기</button><button class="primary" data-ok>취소하기</button></div>`, (s, close) => {
-      $('[data-x]', s).onclick = close;
-      $('[data-ok]', s).onclick = () => { bk.status = 'cancelled'; save(); close(); toast('취소했어요. 프로에게 알림이 가요.'); draw(); };
+    sheet(`<h3>${label(bk.date)} ${ampm(bk.time)} 레슨을 취소할까요?</h3><div class="row"><button class="ghost" data-x>그대로 두기</button><button class="primary" data-ok>취소하기</button></div>`, (sh, close) => {
+      $('[data-x]', sh).onclick = close;
+      $('[data-ok]', sh).onclick = () => { bk.status = 'cancelled'; save(); close(); toast('취소했어요. 프로님께 알림이 가요.'); draw(); };
     });
   });
 }
-function askBook(date, time) {
-  const d = load(), s = d.settings;
-  const mine = bookingAt(date, time);
-  if (mine) return;
-  if (s.weeklyLimit && myWeekCount(date) >= s.weeklyLimit) {
-    return sheet(`<h3>이번 주는 이미 ${s.weeklyLimit}번 신청했어요</h3><p class="dim">더 받고 싶으면 프로에게 직접 요청해 주세요.</p><button class="primary" data-x>알겠어요</button>`, (el, close) => { $('[data-x]', el).onclick = close; });
-  }
-  sheet(`<h3>${label(date)} ${ampm(time)} 레슨</h3>
-    <p class="dim">${esc(s.proName)} · ${s.slotMin}분 · ${s.confirm === 'auto' ? '바로 확정돼요' : '프로가 승인하면 확정돼요'}</p>
-    <div class="row"><button class="ghost" data-x>닫기</button><button class="primary" data-ok>신청하기</button></div>`, (el, close) => {
-    $('[data-x]', el).onclick = close;
-    $('[data-ok]', el).onclick = () => {
-      d.bookings.push({ id: 'b' + Date.now(), studentId: ME.id, studentName: ME.name, date, time, status: s.confirm === 'auto' ? 'confirmed' : 'requested', checks: [], createdAt: Date.now() });
-      save(); close(); toast(s.confirm === 'auto' ? '예약이 확정됐어요.' : '신청했어요. 프로가 승인하면 알려 드려요.'); draw();
-    };
-  });
-}
-
 // 프로 ───────────────────────────────────────────
 function drawPro(el) {
   el.innerHTML = `<div class="bk-mode sub">
