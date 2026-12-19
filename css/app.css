@@ -228,3 +228,6 @@ body.is-home .view{padding:0;max-width:none;margin:0}
 .bk-reply{margin:6px 0;line-height:1.6;white-space:pre-wrap}
 .bk-contact button{min-height:38px;padding:4px 12px}
 .bk-pickbar button{white-space:nowrap;flex:0 0 auto}
+/* 글자 링크를 버튼처럼 (누름 표시 포함) */
+.btnlink{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 14px;border-radius:12px;font-weight:600;text-decoration:none;color:var(--text);border:1px solid var(--accent);background:var(--b30);background:color-mix(in srgb,var(--accent) 30%,var(--bg))}
+.btnlink:active{background:var(--b70);background:color-mix(in srgb,var(--accent) 70%,var(--bg));color:#0c1a14}

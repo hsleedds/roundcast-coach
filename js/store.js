@@ -47,9 +47,10 @@ export async function putVideo(rec) {
 export async function getVideo(id) {
   return normalize(await tx('readonly', (s, set) => req(s.get(id)).then(set)));
 }
-export async function listVideos() {
+// 시범 영상(isDemo)은 영상함과 따로 본다. demo: false(기본) = 내 영상만 · true = 시범 영상만
+export async function listVideos({ demo = false } = {}) {
   const all = await tx('readonly', (s, set) => req(s.getAll()).then(set));
-  return (all || []).map(normalize).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
+  return (all || []).filter(v => !!v.isDemo === demo).map(normalize).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt);
 }
 export async function deleteVideo(id) {
   const v = await getVideo(id);

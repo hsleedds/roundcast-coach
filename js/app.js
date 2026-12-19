@@ -119,7 +119,15 @@ async function route() {
   if (p === 'tempo') return renderTempo(a);
   if (p === 'videos') return renderLibrary();
   if (p === 'lesson') return renderBooking();
+  if (p === 'demo') return renderDemo(a, b);
   return renderHome();
+}
+
+async function renderDemo(a, b) {
+  setTitle(a && b ? '구간 맞춰 비교' : a ? '비교할 내 영상 고르기' : '프로 시범 영상', a ? (b ? '#/demo/' + a : '#/demo') : '#/compare'); setTab('cmp');
+  const m = await loadModule('demo');
+  if (!m) { view().innerHTML = '<div class="empty">시범 비교 화면을 불러오지 못했어요.</div>'; return; }
+  cleanup = await m.render(view(), { a, b, toast, sheet, esc });
 }
 
 async function renderBooking() {
@@ -132,7 +140,7 @@ async function renderBooking() {
 // ── 첫 화면 ───────────────────────────────────────
 const HOME_MENU = [
   ['#/videos', '영상 분석', '내 스윙 영상을 올리고 자세·템포 보기'],
-  ['#/compare', '영상 비교', '두 스윙을 나란히 놓고 보기'],
+  ['#/compare', '영상 비교', '두 스윙 · 프로 시범과 나란히 보기'],
   ['#/tempo', '템포 연습', '소리와 실루엣으로 3:1 리듬 익히기'],
   ['#/lesson', '레슨 예약', '빈 시간을 골라 신청 · 레슨 뒤 체크할 점'],
 ];
@@ -641,7 +649,8 @@ async function pickVideo(title, filter, onPick) {
 async function renderCompare(a, b) {
   setTitle('비교', a ? '#/v/' + a : false); setTab('cmp');
   if (!a || !b) {
-    view().innerHTML = `<div class="card"><b>비교할 두 영상을 차례로 골라 주세요.</b><p class="dim">지난 영상과 나란히·겹쳐 보거나, 같은 스윙의 정면·뒤쪽을 같이 볼 수 있어요.</p><button class="primary" id="p1">첫 번째 영상 고르기</button></div>`;
+    view().innerHTML = `<div class="card"><b>비교할 두 영상을 차례로 골라 주세요.</b><p class="dim">지난 영상과 나란히·겹쳐 보거나, 같은 스윙의 정면·뒤쪽을 같이 볼 수 있어요.</p><button class="primary" id="p1">첫 번째 영상 고르기</button></div>
+      <div class="card" style="margin-top:12px"><b>프로 시범 영상과 비교</b><p class="dim">프로님이 직접 찍은 시범 영상을 올려 두고, 같은 동작 구간끼리 맞춰서 봅니다.</p><a class="btnlink" href="#/demo">시범 영상 보기</a></div>`;
     $('#p1').onclick = () => pickVideo('첫 번째 영상', () => true, x => pickVideo('두 번째 영상', y => y.id !== x.id, y => (location.hash = `#/compare/${x.id}/${y.id}`)));
     return;
   }
